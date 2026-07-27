@@ -86,13 +86,34 @@ class CalendarCalibration {
         const <ManualMonthOverride>[],
   }) : manualMonthOverrides = List<ManualMonthOverride>.unmodifiable(
          manualMonthOverrides,
-       );
+       ) {
+    final months = <HijriMonth>{};
+    for (final override in this.manualMonthOverrides) {
+      if (!months.add(override.month)) {
+        throw ArgumentError.value(
+          manualMonthOverrides,
+          'manualMonthOverrides',
+          'Contains duplicate starts for ${override.month}.',
+        );
+      }
+    }
+  }
 
   /// Final display/interpretation adjustment.
   final DayAdjustment dayAdjustment;
 
   /// Explicit month-start corrections, in semantic Hijri year/month form.
   final List<ManualMonthOverride> manualMonthOverrides;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CalendarCalibration &&
+      dayAdjustment == other.dayAdjustment &&
+      _sameValues(manualMonthOverrides, other.manualMonthOverrides);
+
+  @override
+  int get hashCode =>
+      Object.hash(dayAdjustment, Object.hashAll(manualMonthOverrides));
 }
 
 /// A conversion result with the source used for its resolved Hijri month.
@@ -115,6 +136,16 @@ class CalendarConversion<T> {
 
   /// Whether a non-zero whole-calendar adjustment was applied.
   bool get hasManualOffset => manualOffsetDays != 0;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CalendarConversion<T> &&
+      date == other.date &&
+      source == other.source &&
+      manualOffsetDays == other.manualOffsetDays;
+
+  @override
+  int get hashCode => Object.hash(date, source, manualOffsetDays);
 }
 
 /// A conversion request outside the resolver's supported table range.
@@ -714,4 +745,13 @@ class _ResolvedHijriDay {
 
   final HijriDate date;
   final CalendarSource source;
+}
+
+bool _sameValues<T>(List<T> left, List<T> right) {
+  if (identical(left, right)) return true;
+  if (left.length != right.length) return false;
+  for (var index = 0; index < left.length; index++) {
+    if (left[index] != right[index]) return false;
+  }
+  return true;
 }

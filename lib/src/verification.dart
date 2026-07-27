@@ -60,6 +60,15 @@ class VerifiedCalendarCache {
 
   /// Last known valid starts. Empty is a valid cache state.
   final List<VerifiedMonthStart> monthStarts;
+
+  @override
+  bool operator ==(Object other) =>
+      other is VerifiedCalendarCache &&
+      lastCheckedAt == other.lastCheckedAt &&
+      _sameValues(monthStarts, other.monthStarts);
+
+  @override
+  int get hashCode => Object.hash(lastCheckedAt, Object.hashAll(monthStarts));
 }
 
 /// The explicit context passed to a host-supplied verified calendar provider.
@@ -125,6 +134,15 @@ class VerificationSettings {
     }
     return now.toUtc().difference(lastCheckedAt.toUtc()) >= refreshInterval!;
   }
+
+  @override
+  bool operator ==(Object other) =>
+      other is VerificationSettings &&
+      enabled == other.enabled &&
+      refreshInterval == other.refreshInterval;
+
+  @override
+  int get hashCode => Object.hash(enabled, refreshInterval);
 }
 
 /// The outcome of a host-triggered verification refresh.
@@ -172,4 +190,13 @@ class VerificationRefreshResult {
 
   /// Whether the resulting cache snapshot was written to the supplied store.
   final bool cachePersisted;
+}
+
+bool _sameValues<T>(List<T> left, List<T> right) {
+  if (identical(left, right)) return true;
+  if (left.length != right.length) return false;
+  for (var index = 0; index < left.length; index++) {
+    if (left[index] != right[index]) return false;
+  }
+  return true;
 }

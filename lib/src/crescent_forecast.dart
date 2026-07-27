@@ -35,6 +35,16 @@ class ObserverLocation {
 
   /// Elevation above mean sea level in metres.
   final double elevationMeters;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ObserverLocation &&
+      latitude == other.latitude &&
+      longitude == other.longitude &&
+      elevationMeters == other.elevationMeters;
+
+  @override
+  int get hashCode => Object.hash(latitude, longitude, elevationMeters);
 }
 
 /// A forecast category, never a confirmation of a physical observation.

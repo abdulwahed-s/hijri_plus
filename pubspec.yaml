@@ -1,7 +1,12 @@
 name: hijri_plus
-description: A starting point for Dart libraries or applications.
-version: 1.0.0
-# repository: https://github.com/my_org/my_repo
+description: Offline-first Umm al-Qura Hijri conversion with auditable corrections and optional crescent forecasts.
+version: 0.1.0
+repository: https://github.com/abdulwahed-s/hijri_plus
+issue_tracker: https://github.com/abdulwahed-s/hijri_plus/issues
+topics:
+  - hijri
+  - calendar
+  - umm-al-qura
 
 environment:
   sdk: ^3.12.2
