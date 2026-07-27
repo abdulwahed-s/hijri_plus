@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Added an opt-in `OfficialUmmAlQuraTodayProvider` that reads the structured
+  official Umm al-Qura Today response only when the host explicitly refreshes.
+- Added strict response validation and a three-month boundary window so an
+  accepted official update remains compatible with 29/30-day month rules.
+
 ## 0.1.0
 
 - Added deterministic, offline Umm al-Qura Gregorian/Hijri conversion for AH

@@ -5,9 +5,9 @@ import 'date_types.dart';
 
 /// A provenance-bearing verified start for one Hijri month.
 ///
-/// A host application obtains these from an authorised authority or its own
-/// backend. This package deliberately provides no endpoint, scraper, or
-/// credential.
+/// A host application can obtain these from an authorised authority, its own
+/// backend, or an explicitly enabled provider. The core calendar remains
+/// offline until the host performs a refresh.
 class VerifiedMonthStart {
   /// Creates a claimed verified month start.
   VerifiedMonthStart({

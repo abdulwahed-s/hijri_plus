@@ -86,9 +86,9 @@ calendar instances can safely use independent policies.
 
 ## Opt-in verified starts
 
-Online verification is disabled by default. The package has no HTTP client,
-endpoint, scraper, credential, background timer, or scheduler. Your
-application supplies an authorised provider and a store.
+Online verification is disabled by default. The package starts no background
+timer or scheduler: the host chooses whether to configure a provider, when to
+refresh it, and where to persist the resulting cache.
 
 ```dart
 final calendar = UmmAlQuraCalendar(
@@ -105,12 +105,49 @@ await calendar.refreshIfDue(DateTime.now().toUtc());
 await calendar.forceRefreshVerification(DateTime.now().toUtc());
 ```
 
-Implement `VerifiedMonthStartProvider.fetch` with an officially licensed Umm
-al-Qura source, your own backend, or another recognised local authority.
-Implement `VerifiedCalendarStore` for durable storage; an in-memory store is
-the default. Every supplied start and its adjacent boundaries are validated
-before caching. A failure, malformed response, invalid boundary, or lack of a
-supported answer leaves the last valid cache and then the embedded table usable.
+Implement `VerifiedMonthStartProvider.fetch` with your own backend or another
+recognised local authority, or use the included official Today provider. The
+default in-memory store can be replaced with durable application storage. Every
+supplied start and its adjacent boundaries are validated before caching. A
+failure, malformed response, invalid boundary, or lack of a supported answer
+leaves the last valid cache and then the embedded table usable.
+
+### Official Umm al-Qura Today provider
+
+`OfficialUmmAlQuraTodayProvider` is an explicit integration for the structured
+public data used by the official Umm al-Qura [Today page][umm-al-qura-today].
+The page is client-rendered, so the provider uses its JSON response rather than
+fragile HTML parsing. It has no credentials, makes no request during
+construction, and is only contacted by an enabled host refresh.
+
+For a safe boundary check, one refresh reads the selected Saudi civil date and
+the immediately adjacent Hijri months. The provider derives their semantic
+month starts and the resolver accepts them only when the resulting boundaries
+remain valid. Any transport or response failure is returned by the refresh
+result while ordinary conversions continue from the cache or embedded table.
+
+```dart
+final officialProvider = OfficialUmmAlQuraTodayProvider();
+final calendar = UmmAlQuraCalendar(
+  verificationSettings: const VerificationSettings(
+    enabled: true,
+    refreshInterval: Duration(days: 1),
+  ),
+  verifiedMonthStartProvider: officialProvider,
+);
+
+final refresh = await calendar.refreshIfDue(DateTime.now().toUtc());
+// Inspect refresh.status if the host wants to report an attempted refresh.
+
+// Call this during application shutdown when the provider owns its client.
+officialProvider.close();
+```
+
+Pass a `http.Client` to the provider when the host owns connection lifetime,
+proxies, or test transport. The endpoint is configurable for a host-operated
+proxy or a future official change. Browser deployments remain subject to the
+endpoint's CORS policy. Review the source's terms and your application's
+network policy before enabling any remote provider.
 
 Umm al-Qura verification is Saudi-calendar verification, not a universal local
 Moon-sighting authority. Supply verified starts from a suitable local authority
@@ -163,3 +200,5 @@ required upstream BSD and MIT attribution notices are retained in [NOTICE](NOTIC
 
 Private handoff/reference material is excluded from package publishing and Git
 tracking.
+
+[umm-al-qura-today]: https://www.ummulqura.org.sa/en/today
