@@ -1,0 +1,7 @@
+hijri_plus_dev_only/
+
+# Dart tooling and generated local artifacts.
+.dart_tool/
+build/
+coverage/
+pubspec.lock

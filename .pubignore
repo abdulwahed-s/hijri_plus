@@ -1,0 +1,8 @@
+# This file replaces .gitignore during publishing.
+hijri_plus_dev_only/
+
+# Development artifacts.
+.dart_tool/
+build/
+coverage/
+pubspec.lock
