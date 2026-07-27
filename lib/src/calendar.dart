@@ -160,7 +160,7 @@ class MonthStartValidationError implements Exception {
 /// time-zone conversion can silently change a date.
 class UmmAlQuraCalendar {
   /// Creates an offline resolver with optional explicit calibration.
-  UmmAlQuraCalendar({
+  factory UmmAlQuraCalendar({
     DayAdjustment dayAdjustment = DayAdjustment.none,
     Iterable<ManualMonthOverride> manualMonthOverrides =
         const <ManualMonthOverride>[],
@@ -168,23 +168,34 @@ class UmmAlQuraCalendar {
     VerifiedMonthStartProvider? verifiedMonthStartProvider,
     VerifiedCalendarStore? verifiedCalendarStore,
     VerifiedCalendarCache? initialVerifiedCache,
-  }) : _dayAdjustment = dayAdjustment,
-       _verificationSettings = verificationSettings,
-       _verifiedMonthStartProvider = verifiedMonthStartProvider,
-       _verifiedCalendarStore =
-           verifiedCalendarStore ?? InMemoryVerifiedCalendarStore() {
-    _replaceManualOverrides(manualMonthOverrides);
+  }) {
+    final calendar = UmmAlQuraCalendar._(
+      dayAdjustment: dayAdjustment,
+      verificationSettings: verificationSettings,
+      verifiedMonthStartProvider: verifiedMonthStartProvider,
+      verifiedCalendarStore:
+          verifiedCalendarStore ?? InMemoryVerifiedCalendarStore(),
+    );
+    calendar._replaceManualOverrides(manualMonthOverrides);
     if (initialVerifiedCache != null) {
       try {
-        _installVerifiedCache(initialVerifiedCache);
-        _verificationCacheLoaded = true;
+        calendar._installVerifiedCache(initialVerifiedCache);
+        calendar._verificationCacheLoaded = true;
       } on MonthStartValidationError {
         // An untrusted cache is intentionally ignored in favour of the table.
       } on UnsupportedCalendarDateError {
         // An untrusted cache is intentionally ignored in favour of the table.
       }
     }
+    return calendar;
   }
+
+  UmmAlQuraCalendar._({
+    required this._dayAdjustment,
+    required this._verificationSettings,
+    required this._verifiedMonthStartProvider,
+    required this._verifiedCalendarStore,
+  });
 
   final Map<int, ManualMonthOverride> _manualOverrides =
       <int, ManualMonthOverride>{};
@@ -351,14 +362,14 @@ class UmmAlQuraCalendar {
       );
     }
 
-    Iterable<VerifiedMonthStart> received;
+    late final List<VerifiedMonthStart> starts;
     try {
-      received = await provider.fetch(
+      starts = (await provider.fetch(
         VerificationRequest(
           requestedAt: requestedAt,
           lastCheckedAt: _lastVerificationCheck,
         ),
-      );
+      )).toList(growable: false);
     } on Object catch (error) {
       _lastVerificationCheck = requestedAt;
       return VerificationRefreshResult(
@@ -368,7 +379,6 @@ class UmmAlQuraCalendar {
       );
     }
 
-    final starts = received.toList(growable: false);
     if (starts.isEmpty) {
       _lastVerificationCheck = requestedAt;
       return VerificationRefreshResult(
@@ -428,6 +438,28 @@ class UmmAlQuraCalendar {
   /// Replaces every manual month start atomically.
   void replaceManualMonthOverrides(Iterable<ManualMonthOverride> overrides) {
     _replaceManualOverrides(overrides);
+  }
+
+  /// Exports manual month starts without including the whole-calendar offset.
+  List<ManualMonthOverride> exportManualMonthOverrides() =>
+      manualMonthOverrides;
+
+  /// Imports semantic manual starts, replacing existing entries by default.
+  ///
+  /// Set [replace] to `false` to merge new, non-duplicate month starts into
+  /// the current instance-owned list.
+  void importManualMonthOverrides(
+    Iterable<ManualMonthOverride> overrides, {
+    bool replace = true,
+  }) {
+    if (replace) {
+      _replaceManualOverrides(overrides);
+      return;
+    }
+    _replaceManualOverrides(<ManualMonthOverride>[
+      ...manualMonthOverrides,
+      ...overrides,
+    ]);
   }
 
   /// Exports the current manual calibration in persistable value objects.

@@ -138,6 +138,13 @@ void main() {
         override.startsOn,
       );
 
+      final exported = calendar.exportCalibration();
+      final restored = UmmAlQuraCalendar();
+      restored.importCalibration(exported);
+      expect(restored.manualMonthOverrides, <ManualMonthOverride>[override]);
+      expect(restored.clearManualMonthStart(override.month), isTrue);
+      expect(restored.manualMonthOverrides, isEmpty);
+
       expect(
         () => calendar.setManualMonthStart(
           ManualMonthOverride(
@@ -149,4 +156,272 @@ void main() {
       );
     });
   });
+
+  group('opt-in verified starts', () {
+    final checkedAt = DateTime.utc(2025, 1, 2, 12);
+
+    test('disabled verification makes no provider call', () async {
+      final provider = _FakeProvider(
+        response: <VerifiedMonthStart>[
+          _verifiedStart(GregorianDate(2024, 12, 3)),
+        ],
+      );
+      final calendar = UmmAlQuraCalendar(verifiedMonthStartProvider: provider);
+
+      final result = await calendar.refreshIfDue(checkedAt);
+      expect(result.status, VerificationRefreshStatus.disabled);
+      expect(provider.calls, 0);
+    });
+
+    test('a not-due interval makes no provider call', () async {
+      final provider = _FakeProvider(
+        response: <VerifiedMonthStart>[
+          _verifiedStart(GregorianDate(2024, 12, 3)),
+        ],
+      );
+      final calendar = UmmAlQuraCalendar(
+        verificationSettings: const VerificationSettings(
+          enabled: true,
+          refreshInterval: Duration(days: 7),
+        ),
+        verifiedMonthStartProvider: provider,
+        initialVerifiedCache: VerifiedCalendarCache(lastCheckedAt: checkedAt),
+      );
+
+      final result = await calendar.refreshIfDue(
+        checkedAt.add(const Duration(days: 1)),
+      );
+      expect(result.status, VerificationRefreshStatus.notDue);
+      expect(provider.calls, 0);
+    });
+
+    test('a force refresh calls the provider despite its interval', () async {
+      final provider = _FakeProvider(
+        response: <VerifiedMonthStart>[
+          _verifiedStart(GregorianDate(2024, 12, 3)),
+        ],
+      );
+      final calendar = UmmAlQuraCalendar(
+        verificationSettings: const VerificationSettings(
+          enabled: true,
+          refreshInterval: Duration(days: 30),
+        ),
+        verifiedMonthStartProvider: provider,
+        initialVerifiedCache: VerifiedCalendarCache(lastCheckedAt: checkedAt),
+      );
+
+      final result = await calendar.forceRefreshVerification(
+        checkedAt.add(const Duration(days: 1)),
+      );
+      expect(result.status, VerificationRefreshStatus.refreshed);
+      expect(provider.calls, 1);
+      expect(
+        calendar.toHijri(GregorianDate(2024, 12, 3)).source,
+        CalendarSource.remoteVerified,
+      );
+    });
+
+    test(
+      'validated remote cache precedes embedded data and manual overrides it',
+      () {
+        final remote = _verifiedStart(GregorianDate(2024, 12, 3));
+        final calendar = UmmAlQuraCalendar(
+          initialVerifiedCache: VerifiedCalendarCache(
+            lastCheckedAt: checkedAt,
+            monthStarts: <VerifiedMonthStart>[remote],
+          ),
+        );
+
+        final remoteResult = calendar.toHijri(GregorianDate(2024, 12, 3));
+        expect(remoteResult.date, HijriDate(1446, 6, 1));
+        expect(remoteResult.source, CalendarSource.remoteVerified);
+
+        calendar.setManualMonthStart(
+          ManualMonthOverride(
+            month: HijriMonth(1446, 6),
+            startsOn: GregorianDate(2024, 12, 2),
+          ),
+        );
+        final manualResult = calendar.toHijri(GregorianDate(2024, 12, 2));
+        expect(manualResult.date, HijriDate(1446, 6, 1));
+        expect(manualResult.source, CalendarSource.manualOverride);
+      },
+    );
+
+    test(
+      'invalid provider data is rejected without corrupting fallback',
+      () async {
+        final provider = _FakeProvider(
+          response: <VerifiedMonthStart>[
+            _verifiedStart(GregorianDate(2024, 12, 4)),
+          ],
+        );
+        final calendar = UmmAlQuraCalendar(
+          verificationSettings: const VerificationSettings(
+            enabled: true,
+            refreshInterval: Duration(days: 1),
+          ),
+          verifiedMonthStartProvider: provider,
+        );
+
+        final result = await calendar.refreshIfDue(checkedAt);
+        expect(result.status, VerificationRefreshStatus.rejected);
+        expect(provider.calls, 1);
+        final fallback = calendar.toHijri(GregorianDate(2024, 12, 2));
+        expect(fallback.date, HijriDate(1446, 6, 1));
+        expect(fallback.source, CalendarSource.embedded);
+      },
+    );
+
+    test('request failures retain a valid cached fallback', () async {
+      final provider = _FakeProvider(failure: StateError('unavailable'));
+      final cached = _verifiedStart(GregorianDate(2024, 12, 3));
+      final calendar = UmmAlQuraCalendar(
+        verificationSettings: const VerificationSettings(
+          enabled: true,
+          refreshInterval: Duration(days: 1),
+        ),
+        verifiedMonthStartProvider: provider,
+        initialVerifiedCache: VerifiedCalendarCache(
+          lastCheckedAt: checkedAt.subtract(const Duration(days: 2)),
+          monthStarts: <VerifiedMonthStart>[cached],
+        ),
+      );
+
+      final result = await calendar.refreshIfDue(checkedAt);
+      expect(result.status, VerificationRefreshStatus.failed);
+      expect(provider.calls, 1);
+      expect(
+        calendar.toHijri(GregorianDate(2024, 12, 3)).source,
+        CalendarSource.remoteVerified,
+      );
+    });
+
+    test('a durable store can hydrate cache without any provider', () async {
+      final store = _FakeStore(
+        VerifiedCalendarCache(
+          lastCheckedAt: checkedAt,
+          monthStarts: <VerifiedMonthStart>[
+            _verifiedStart(GregorianDate(2024, 12, 3)),
+          ],
+        ),
+      );
+      final calendar = UmmAlQuraCalendar(verifiedCalendarStore: store);
+
+      expect(
+        calendar.toHijri(GregorianDate(2024, 12, 3)).source,
+        CalendarSource.embedded,
+      );
+      expect(await calendar.loadCachedVerification(), isTrue);
+      expect(store.reads, 1);
+      expect(
+        calendar.toHijri(GregorianDate(2024, 12, 3)).source,
+        CalendarSource.remoteVerified,
+      );
+    });
+  });
+
+  group('crescent forecast', () {
+    final observer = ObserverLocation(
+      latitude: 23.588,
+      longitude: 58.3829,
+      elevationMeters: 10,
+    );
+    final observationTime = DateTime.utc(2024, 11, 3, 14, 30);
+
+    test('is deterministic and clearly does not confirm a sighting', () {
+      final first = forecastCrescentVisibility(
+        observationTime: observationTime,
+        observer: observer,
+      );
+      final second = forecastCrescentVisibility(
+        observationTime: observationTime,
+        observer: observer,
+      );
+
+      expect(first.observationTime, observationTime);
+      expect(first.elongationDegrees, inInclusiveRange(0, 180));
+      expect(first.illuminationFraction, inInclusiveRange(0, 1));
+      expect(first.moonAltitudeDegrees.isFinite, isTrue);
+      expect(first.sunAltitudeDegrees.isFinite, isTrue);
+      expect(first.visibilityScore.isFinite, isTrue);
+      expect(first.confirmsPhysicalSighting, isFalse);
+      expect(first.visibility, second.visibility);
+      expect(first.elongationDegrees, second.elongationDegrees);
+    });
+
+    test('does not mutate any calendar conversion result', () {
+      final calendar = UmmAlQuraCalendar();
+      final civilDate = GregorianDate(2024, 11, 3);
+      final before = calendar.toHijri(civilDate);
+
+      forecastCrescentVisibility(
+        observationTime: observationTime,
+        observer: observer,
+      );
+
+      final after = calendar.toHijri(civilDate);
+      expect(after.date, before.date);
+      expect(after.source, before.source);
+      expect(after.manualOffsetDays, before.manualOffsetDays);
+    });
+
+    test('requires a valid explicit observer location', () {
+      expect(
+        () => ObserverLocation(latitude: 91, longitude: 0),
+        throwsRangeError,
+      );
+      expect(
+        () => ObserverLocation(latitude: 0, longitude: double.nan),
+        throwsRangeError,
+      );
+    });
+  });
+}
+
+VerifiedMonthStart _verifiedStart(GregorianDate startsOn) => VerifiedMonthStart(
+  month: HijriMonth(1446, 6),
+  startsOn: startsOn,
+  authority: 'test authority',
+  verifiedAt: DateTime.utc(2025),
+);
+
+class _FakeProvider implements VerifiedMonthStartProvider {
+  factory _FakeProvider({
+    Iterable<VerifiedMonthStart> response = const <VerifiedMonthStart>[],
+    Object? failure,
+  }) => _FakeProvider._(response, failure);
+
+  _FakeProvider._(this._response, this.failure);
+
+  final Iterable<VerifiedMonthStart> _response;
+  final Object? failure;
+  int calls = 0;
+
+  @override
+  Future<Iterable<VerifiedMonthStart>> fetch(
+    VerificationRequest request,
+  ) async {
+    calls++;
+    if (failure != null) throw failure!;
+    return _response;
+  }
+}
+
+class _FakeStore implements VerifiedCalendarStore {
+  _FakeStore(this.cache);
+
+  VerifiedCalendarCache? cache;
+  int reads = 0;
+
+  @override
+  Future<VerifiedCalendarCache?> read() async {
+    reads++;
+    return cache;
+  }
+
+  @override
+  Future<void> write(VerifiedCalendarCache value) async {
+    cache = value;
+  }
 }
